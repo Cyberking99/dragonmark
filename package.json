@@ -1,12 +1,20 @@
 {
   "name": "dragonmark",
   "package": "com.dragon.dragonmark",
-  "platforms": ["windows"],
+  "platforms": [
+    "windows",
+    "linux"
+  ],
   "runtime": "app",
   "main": "lib/main.dgn",
   "windows": {
     "title": "DragonMark — Markdown Editor",
     "width": 1200,
     "height": 800
+  },
+  "linux": {
+    "title": "Dragon Markdown Scratchpad",
+    "width": 1080,
+    "height": 720
   }
 }

@@ -11,9 +11,19 @@ A GUI desktop Markdown & Text Editor built in the **Dragon Programming Language*
 - Live word count, character count, line count, and reading time in the status bar
 - Light & Dark theme toggle
 
-## Running the App
+## Running & Building
 
-### Live Desktop/Browser Preview (Linux / macOS / Windows)
+### Linux (Native Desktop Window — GTK3 / WebKitGTK or Browser fallback)
+```bash
+dragon run --platform linux
+```
+Or build the relocatable bundle in `linux/build/`:
+```bash
+dragon build --platform linux
+./linux/build/dragonmark
+```
+
+### Live Browser Preview (Hot Reload)
 ```bash
 dragon preview .
 ```
