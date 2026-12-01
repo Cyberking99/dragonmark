@@ -1,0 +1,12 @@
+{
+  "name": "dragonmark",
+  "package": "com.dragon.dragonmark",
+  "platforms": ["windows"],
+  "runtime": "app",
+  "main": "lib/main.dgn",
+  "windows": {
+    "title": "DragonMark — Markdown Editor",
+    "width": 1200,
+    "height": 800
+  }
+}

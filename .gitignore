@@ -1,0 +1,5 @@
+.dragon_docs/
+build/
+dist/
+*.log
+.DS_Store

@@ -1,0 +1,390 @@
+import "dragon/ui" as *
+
+// =============================================================================
+// Document statistics: words, characters, lines, reading time
+// =============================================================================
+
+func computeStats(text) {
+    if (text == null or text == "") {
+        return { words: 0, chars: 0, lines: 1, readMin: 0 }
+    }
+    chars = len(text)
+    lines = len(text.split("\n"))
+    norm = text.replace("\r", " ").replace("\n", " ").replace("\t", " ")
+    parts = norm.split(" ")
+    words = 0
+    for p in parts {
+        if (p != "") { words = words + 1 }
+    }
+    readMin = words == 0 ? 0 : floor_int((words + 199) / 200)
+    return { words: words, chars: chars, lines: lines, readMin: readMin }
+}
+
+// =============================================================================
+// Inline Markdown parser -> list of Span
+// UTF-8 safe: jumps between ASCII markers using index_of()
+// Supports: **bold**, *italic*, `code`, ~~strike~~, [label](url)
+// =============================================================================
+
+func _findFrom(s, needle, start) {
+    if (start >= len(s)) { return -1 }
+    sub = s.substring(start, len(s))
+    idx = sub.index_of(needle)
+    if (idx < 0) { return -1 }
+    return start + idx
+}
+
+func _nextMarker(s, pos) {
+    markers = ["**", "~~", "`", "*", "["]
+    bestIdx = -1
+    bestMark = ""
+    for m in markers {
+        idx = _findFrom(s, m, pos)
+        if (idx >= 0) {
+            if (bestIdx < 0 or idx < bestIdx or (idx == bestIdx and len(m) > len(bestMark))) {
+                bestIdx = idx
+                bestMark = m
+            }
+        }
+    }
+    return { idx: bestIdx, mark: bestMark }
+}
+
+func parseInlineSpans(text, baseStyle, codeBg, linkColor) {
+    spans = []
+    n = len(text)
+    i = 0
+
+    while (i < n) {
+        hit = _nextMarker(text, i)
+        if (hit.idx < 0) {
+            spans.push(Span(text: text.substring(i, n), style: baseStyle))
+            break
+        }
+
+        if (hit.idx > i) {
+            spans.push(Span(text: text.substring(i, hit.idx), style: baseStyle))
+        }
+
+        m = hit.mark
+        pos = hit.idx
+
+        if (m == "**") {
+            end = _findFrom(text, "**", pos + 2)
+            if (end > pos + 2) {
+                inner = text.substring(pos + 2, end)
+                spans.push(Span(text: inner, style: baseStyle.copyWith(fontWeight: 700)))
+                i = end + 2
+                continue
+            }
+            spans.push(Span(text: "**", style: baseStyle))
+            i = pos + 2
+            continue
+        }
+
+        if (m == "~~") {
+            end = _findFrom(text, "~~", pos + 2)
+            if (end > pos + 2) {
+                inner = text.substring(pos + 2, end)
+                spans.push(Span(text: inner, style: baseStyle.copyWith(decoration: "lineThrough")))
+                i = end + 2
+                continue
+            }
+            spans.push(Span(text: "~~", style: baseStyle))
+            i = pos + 2
+            continue
+        }
+
+        if (m == "`") {
+            end = _findFrom(text, "`", pos + 1)
+            if (end > pos + 1) {
+                inner = text.substring(pos + 1, end)
+                spans.push(Span(
+                    text: " " + inner + " ",
+                    style: baseStyle.copyWith(
+                        fontFamily: "monospace",
+                        backgroundColor: codeBg
+                    )
+                ))
+                i = end + 1
+                continue
+            }
+            spans.push(Span(text: "`", style: baseStyle))
+            i = pos + 1
+            continue
+        }
+
+        if (m == "*") {
+            end = _findFrom(text, "*", pos + 1)
+            if (end > pos + 1) {
+                inner = text.substring(pos + 1, end)
+                spans.push(Span(text: inner, style: baseStyle.copyWith(fontStyle: "italic")))
+                i = end + 1
+                continue
+            }
+            spans.push(Span(text: "*", style: baseStyle))
+            i = pos + 1
+            continue
+        }
+
+        if (m == "[") {
+            closeBracket = _findFrom(text, "](", pos + 1)
+            if (closeBracket > pos + 1) {
+                closeParen = _findFrom(text, ")", closeBracket + 2)
+                if (closeParen > closeBracket + 2) {
+                    label = text.substring(pos + 1, closeBracket)
+                    url = text.substring(closeBracket + 2, closeParen)
+                    spans.push(Span(
+                        text: label,
+                        style: baseStyle.copyWith(color: linkColor, decoration: "underline"),
+                        onTap: _openLink(url)
+                    ))
+                    i = closeParen + 1
+                    continue
+                }
+            }
+            spans.push(Span(text: "[", style: baseStyle))
+            i = pos + 1
+            continue
+        }
+
+        i = pos + len(m)
+    }
+
+    if (len(spans) == 0) {
+        spans.push(Span(text: "", style: baseStyle))
+    }
+    return spans
+}
+
+func _openLink(url) {
+    return func() {
+        Links.launch(url)
+        Toast.show("Opening " + url)
+    }
+}
+
+func _orderedPrefixLen(s) {
+    dotIdx = s.index_of(". ")
+    if (dotIdx <= 0 or dotIdx > 4) { return 0 }
+    prefix = s.substring(0, dotIdx)
+    for d in ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"] {
+        prefix = prefix.replace(d, "")
+    }
+    if (prefix == "") { return dotIdx + 2 }
+    return 0
+}
+
+func _isHorizontalRule(trimmed) {
+    return trimmed == "---" or trimmed == "***" or trimmed == "___" or trimmed == "----" or trimmed == "****"
+}
+
+// =============================================================================
+// Block Markdown renderer -> Widget
+// =============================================================================
+
+func renderMarkdownPreview(source, dark) {
+    fg = dark ? Color.fromRGBO(232, 236, 244, 1.0) : Color.fromRGBO(28, 32, 42, 1.0)
+    muted = dark ? Color.fromRGBO(152, 162, 179, 1.0) : Color.fromRGBO(100, 110, 128, 1.0)
+    accent = dark ? Color.fromRGBO(94, 234, 212, 1.0) : Color.fromRGBO(13, 148, 136, 1.0)
+    codeBg = dark ? Color.fromRGBO(36, 42, 54, 1.0) : Color.fromRGBO(238, 242, 248, 1.0)
+    codeBlockBg = dark ? Color.fromRGBO(22, 26, 35, 1.0) : Color.fromRGBO(244, 246, 250, 1.0)
+    codeBorder = dark ? Color.fromRGBO(52, 60, 76, 1.0) : Color.fromRGBO(218, 224, 234, 1.0)
+    quoteBg = dark ? Color.fromRGBO(28, 34, 46, 1.0) : Color.fromRGBO(242, 248, 247, 1.0)
+    ruleColor = dark ? Color.fromRGBO(56, 64, 80, 1.0) : Color.fromRGBO(216, 222, 232, 1.0)
+
+    bodyFont = Font(fontSize: 15, color: fg, height: 1.6)
+    widgets = []
+
+    if (source == null or source.trim() == "") {
+        return Box(
+            padding: Insets.all(24),
+            child: Text("Start typing Markdown on the left to see a live preview here.", size: 14, color: muted, italic: True)
+        )
+    }
+
+    lines = source.split("\n")
+    n = len(lines)
+    i = 0
+
+    while (i < n) {
+        line = lines[i]
+        trimmed = line.trim()
+
+        // Blank line
+        if (trimmed == "") {
+            i = i + 1
+            continue
+        }
+
+        // Fenced code block ```
+        if (trimmed.starts_with("```")) {
+            lang = trimmed.substring(3, len(trimmed)).trim()
+            codeLines = []
+            i = i + 1
+            while (i < n and not lines[i].trim().starts_with("```")) {
+                codeLines.push(lines[i])
+                i = i + 1
+            }
+            if (i < n) { i = i + 1 }
+            codeText = ""
+            j = 0
+            while (j < len(codeLines)) {
+                codeText = codeText + (j > 0 ? "\n" : "") + codeLines[j]
+                j = j + 1
+            }
+            blockParts = []
+            if (lang != "") {
+                blockParts.push(Text(lang.upper(), size: 11, bold: True, color: muted))
+                blockParts.push(Space(height: 6))
+            }
+            blockParts.push(Text(
+                codeText,
+                style: Font(fontSize: 13, fontFamily: "monospace", color: fg, height: 1.5)
+            ))
+            widgets.push(Box(
+                padding: Insets.all(14),
+                margin: Insets.only(bottom: 12),
+                decoration: Look(
+                    color: codeBlockBg,
+                    borderRadius: Corners.all(Radius(8)),
+                    border: Border.all(color: codeBorder, width: 1)
+                ),
+                child: Col(blockParts, cross: "start", mainSize: "min")
+            ))
+            continue
+        }
+
+        // Horizontal rule
+        if (_isHorizontalRule(trimmed)) {
+            widgets.push(Box(
+                margin: Insets.symmetric(vertical: 14),
+                height: 1,
+                color: ruleColor
+            ))
+            i = i + 1
+            continue
+        }
+
+        // Headings # .. ######
+        if (trimmed.starts_with("#")) {
+            level = 0
+            if (trimmed.starts_with("###### ")) { level = 6 }
+            elif (trimmed.starts_with("##### ")) { level = 5 }
+            elif (trimmed.starts_with("#### ")) { level = 4 }
+            elif (trimmed.starts_with("### ")) { level = 3 }
+            elif (trimmed.starts_with("## ")) { level = 2 }
+            elif (trimmed.starts_with("# ")) { level = 1 }
+            if (level > 0) {
+                headingText = trimmed.substring(level + 1, len(trimmed)).trim()
+                hSize = 28
+                if (level == 2) { hSize = 22 }
+                elif (level == 3) { hSize = 18 }
+                elif (level == 4) { hSize = 16 }
+                elif (level >= 5) { hSize = 14 }
+                hStyle = Font(fontSize: hSize, fontWeight: 700, color: fg, height: 1.35)
+                hSpans = parseInlineSpans(headingText, hStyle, codeBg, accent)
+                hWidgets = [RichText(Span(children: hSpans))]
+                if (level <= 2) {
+                    hWidgets.push(Box(margin: Insets.only(top: 6), height: 1, color: ruleColor))
+                }
+                widgets.push(Box(
+                    margin: Insets.only(top: level == 1 ? 4 : 12, bottom: 10),
+                    child: Col(hWidgets, cross: "start", mainSize: "min")
+                ))
+                i = i + 1
+                continue
+            }
+        }
+
+        // Blockquote >
+        if (trimmed.starts_with(">")) {
+            quoteText = trimmed.substring(1, len(trimmed)).trim()
+            qStyle = Font(fontSize: 15, color: muted, fontStyle: "italic", height: 1.55)
+            qSpans = parseInlineSpans(quoteText, qStyle, codeBg, accent)
+            widgets.push(Box(
+                padding: Insets.symmetric(horizontal: 14, vertical: 10),
+                margin: Insets.only(bottom: 10),
+                decoration: Look(
+                    color: quoteBg,
+                    border: Border(left: Stroke(color: accent, width: 3))
+                ),
+                child: RichText(Span(children: qSpans))
+            ))
+            i = i + 1
+            continue
+        }
+
+        // Task checklist: - [ ] or - [x]
+        if (trimmed.starts_with("- [ ] ") or trimmed.starts_with("- [x] ") or trimmed.starts_with("- [X] ")) {
+            checked = trimmed.starts_with("- [x] ") or trimmed.starts_with("- [X] ")
+            itemText = trimmed.substring(6, len(trimmed))
+            itemStyle = checked ? bodyFont.copyWith(color: muted, decoration: "lineThrough") : bodyFont
+            itemSpans = parseInlineSpans(itemText, itemStyle, codeBg, accent)
+            widgets.push(Box(
+                margin: Insets.only(bottom: 6),
+                child: Row([
+                    Icon(checked ? Icons.check_box : Icons.check_box_outline_blank, size: 18, color: checked ? accent : muted),
+                    Space(width: 8),
+                    Grow(RichText(Span(children: itemSpans)))
+                ], cross: "start")
+            ))
+            i = i + 1
+            continue
+        }
+
+        // Unordered list: - or *
+        if (trimmed.starts_with("- ") or trimmed.starts_with("* ")) {
+            itemText = trimmed.substring(2, len(trimmed))
+            itemSpans = parseInlineSpans(itemText, bodyFont, codeBg, accent)
+            widgets.push(Box(
+                margin: Insets.only(left: 6, bottom: 6),
+                child: Row([
+                    Text("•", size: 16, bold: True, color: accent),
+                    Space(width: 10),
+                    Grow(RichText(Span(children: itemSpans)))
+                ], cross: "start")
+            ))
+            i = i + 1
+            continue
+        }
+
+        // Ordered list: 1. 2. ...
+        ordLen = _orderedPrefixLen(trimmed)
+        if (ordLen > 0) {
+            numLabel = trimmed.substring(0, ordLen - 1)
+            itemText = trimmed.substring(ordLen, len(trimmed))
+            itemSpans = parseInlineSpans(itemText, bodyFont, codeBg, accent)
+            widgets.push(Box(
+                margin: Insets.only(left: 4, bottom: 6),
+                child: Row([
+                    Text(numLabel, size: 14, bold: True, color: accent),
+                    Space(width: 8),
+                    Grow(RichText(Span(children: itemSpans)))
+                ], cross: "start")
+            ))
+            i = i + 1
+            continue
+        }
+
+        // Regular paragraph (merge consecutive plain lines)
+        para = trimmed
+        i = i + 1
+        while (i < n) {
+            nxt = lines[i].trim()
+            if (nxt == "" or nxt.starts_with("#") or nxt.starts_with(">") or nxt.starts_with("```") or
+                nxt.starts_with("- ") or nxt.starts_with("* ") or _isHorizontalRule(nxt) or _orderedPrefixLen(nxt) > 0) {
+                break
+            }
+            para = para + " " + nxt
+            i = i + 1
+        }
+        pSpans = parseInlineSpans(para, bodyFont, codeBg, accent)
+        widgets.push(Box(
+            margin: Insets.only(bottom: 10),
+            child: RichText(Span(children: pSpans))
+        ))
+    }
+
+    return Col(widgets, cross: "start", mainSize: "min")
+}

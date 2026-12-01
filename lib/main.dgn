@@ -1,0 +1,403 @@
+import "dragon/ui" as *
+import "markdown" as md
+import "storage" as storage
+import "components" as ui
+
+// =============================================================================
+// DragonMark — GUI Desktop Markdown & Text Editor
+// =============================================================================
+
+STORE = storage.DocStore()
+
+class DragonMarkApp extends LiveView {
+    func init(key = null) { super.init(key: key) }
+    func createState() { return DragonMarkState() }
+}
+
+class DragonMarkState extends Live {
+    func onInit() {
+        this.dark = STORE.dark
+        this.showSidebar = True
+        this.viewMode = "split"
+        this.currentPath = STORE.lastPath
+        this.dirty = False
+        this.ctl = TextController()
+
+        initial = STORE.readFile(this.currentPath)
+        if (initial == null) {
+            initial = "# Untitled Note\n\nStart writing in **Markdown**...\n"
+        }
+        this.content = initial
+        this.ctl.setText(initial)
+    }
+
+    func onContentChange(v) {
+        me = this
+        this.update(func() {
+            me.content = v
+            me.dirty = True
+        })
+    }
+
+    func insertSnippet(snippet) {
+        me = this
+        next = this.content + snippet
+        this.ctl.setText(next)
+        this.update(func() {
+            me.content = next
+            me.dirty = True
+        })
+    }
+
+    func selectFile(path) {
+        me = this
+        text = STORE.readFile(path)
+        if (text == null) {
+            Toast.show("Could not read " + storage.fileNameOf(path))
+            return
+        }
+        this.ctl.setText(text)
+        this.update(func() {
+            me.currentPath = path
+            me.content = text
+            me.dirty = False
+        })
+    }
+
+    func saveCurrent() {
+        me = this
+        if (this.currentPath == null or this.currentPath == "") {
+            this.openSaveAsDialog()
+            return
+        }
+        ok = STORE.writeFile(this.currentPath, this.content)
+        if (ok) {
+            this.update(func() { me.dirty = False })
+            Toast.show("Saved " + storage.fileNameOf(this.currentPath))
+        } else {
+            Toast.show("Failed to save file")
+        }
+    }
+
+    func createNewDoc() {
+        me = this
+        nameCtl = TextController(text: "note-" + str(len(STORE.files) + 1) + ".md")
+        showDialog(
+            context: this.context,
+            builder: func(dctx) {
+                return Alert(
+                    title: Text("New Markdown File"),
+                    content: Col([
+                        Text("Enter a filename (saved in notes/) or a full file path:", size: 13),
+                        Space(height: 10),
+                        Input(
+                            controller: nameCtl,
+                            hint: "my-note.md",
+                            autofocus: True
+                        )
+                    ], cross: "stretch", mainSize: "min"),
+                    actions: [
+                        Button("Cancel", kind: "flat", onTap: func() { Nav.pop(dctx) }),
+                        Button("Create", kind: "solid", onTap: func() {
+                            p = storage.normalizePath(nameCtl.text)
+                            if (p == "") { return }
+                            starter = "# " + storage.fileNameOf(p).replace(".md", "") + "\n\n"
+                            ok = STORE.writeFile(p, starter)
+                            Nav.pop(dctx)
+                            if (ok) {
+                                me.ctl.setText(starter)
+                                me.update(func() {
+                                    me.currentPath = p
+                                    me.content = starter
+                                    me.dirty = False
+                                })
+                                Toast.show("Created " + storage.fileNameOf(p))
+                            } else {
+                                Toast.show("Could not create file")
+                            }
+                        })
+                    ]
+                )
+            }
+        )
+    }
+
+    func openFileDialog() {
+        me = this
+        pathCtl = TextController(text: storage.NOTES_DIR + "/")
+        showDialog(
+            context: this.context,
+            builder: func(dctx) {
+                return Alert(
+                    title: Text("Open File"),
+                    content: Col([
+                        Text("Enter a filename in notes/ or an absolute path to open:", size: 13),
+                        Space(height: 10),
+                        Input(
+                            controller: pathCtl,
+                            hint: "/path/to/file.md",
+                            autofocus: True
+                        )
+                    ], cross: "stretch", mainSize: "min"),
+                    actions: [
+                        Button("Cancel", kind: "flat", onTap: func() { Nav.pop(dctx) }),
+                        Button("Open", kind: "solid", onTap: func() {
+                            p = storage.normalizePath(pathCtl.text)
+                            Nav.pop(dctx)
+                            if (p != "") { me.selectFile(p) }
+                        })
+                    ]
+                )
+            }
+        )
+    }
+
+    func openSaveAsDialog() {
+        me = this
+        pathCtl = TextController(text: this.currentPath != null and this.currentPath != "" ? this.currentPath : storage.NOTES_DIR + "/untitled.md")
+        showDialog(
+            context: this.context,
+            builder: func(dctx) {
+                return Alert(
+                    title: Text("Save File As"),
+                    content: Col([
+                        Text("Enter a filename (in notes/) or a full path:", size: 13),
+                        Space(height: 10),
+                        Input(
+                            controller: pathCtl,
+                            hint: "document.md",
+                            autofocus: True
+                        )
+                    ], cross: "stretch", mainSize: "min"),
+                    actions: [
+                        Button("Cancel", kind: "flat", onTap: func() { Nav.pop(dctx) }),
+                        Button("Save", kind: "solid", onTap: func() {
+                            p = storage.normalizePath(pathCtl.text)
+                            if (p == "") { return }
+                            ok = STORE.writeFile(p, me.content)
+                            Nav.pop(dctx)
+                            if (ok) {
+                                me.update(func() {
+                                    me.currentPath = p
+                                    me.dirty = False
+                                })
+                                Toast.show("Saved to " + storage.fileNameOf(p))
+                            } else {
+                                Toast.show("Could not save to " + p)
+                            }
+                        })
+                    ]
+                )
+            }
+        )
+    }
+
+    func deleteFile(path) {
+        me = this
+        if (len(STORE.files) <= 1) {
+            Toast.show("Keep at least one file in the workspace")
+            return
+        }
+        STORE.deleteFile(path)
+        if (this.currentPath == path) {
+            nextPath = STORE.files[0]
+            this.selectFile(nextPath)
+        } else {
+            this.update(func() { })
+        }
+        Toast.show("Deleted " + storage.fileNameOf(path))
+    }
+
+    func toggleTheme() {
+        me = this
+        next = not this.dark
+        STORE.setDark(next)
+        this.update(func() { me.dark = next })
+    }
+
+    func toggleSidebar() {
+        me = this
+        this.update(func() { me.showSidebar = not me.showSidebar })
+    }
+
+    func setViewMode(mode) {
+        me = this
+        this.update(func() { me.viewMode = mode })
+    }
+
+    func copyMarkdown() {
+        Clipboard.setText(this.content)
+        Toast.show("Copied Markdown to clipboard")
+    }
+
+    func buildEditorPane() {
+        me = this
+        editorBg = this.dark ? Color.fromRGBO(16, 20, 28, 1.0) : Color.fromRGBO(255, 255, 255, 1.0)
+        fg = this.dark ? Color.fromRGBO(232, 236, 244, 1.0) : Color.fromRGBO(28, 32, 42, 1.0)
+        headerBg = this.dark ? Color.fromRGBO(22, 26, 36, 1.0) : Color.fromRGBO(250, 251, 253, 1.0)
+        borderCol = this.dark ? Color.fromRGBO(46, 54, 68, 1.0) : Color.fromRGBO(224, 230, 238, 1.0)
+        muted = this.dark ? Color.fromRGBO(142, 152, 170, 1.0) : Color.fromRGBO(108, 118, 134, 1.0)
+
+        return Box(
+            color: editorBg,
+            child: Col([
+                Box(
+                    padding: Insets.symmetric(horizontal: 14, vertical: 6),
+                    decoration: Look(
+                        color: headerBg,
+                        border: Border(bottom: Stroke(color: borderCol, width: 1))
+                    ),
+                    child: Row([
+                        Icon(Icons.edit, size: 14, color: muted),
+                        Space(width: 6),
+                        Text("EDITOR", size: 11, bold: True, color: muted)
+                    ], cross: "center")
+                ),
+                Grow(Scroll(
+                    padding: Insets.all(14),
+                    child: Input(
+                        controller: this.ctl,
+                        maxLines: 32,
+                        minLines: 22,
+                        keyboardType: "multiline",
+                        decoration: FieldLook(
+                            hintText: "Write Markdown here...",
+                            border: "none"
+                        ),
+                        style: Font(
+                            fontSize: 14,
+                            fontFamily: "monospace",
+                            color: fg,
+                            height: 1.55
+                        ),
+                        onChange: func(v) { me.onContentChange(v) }
+                    )
+                ))
+            ], cross: "stretch")
+        )
+    }
+
+    func buildPreviewPane() {
+        previewBg = this.dark ? Color.fromRGBO(20, 24, 34, 1.0) : Color.fromRGBO(252, 253, 255, 1.0)
+        headerBg = this.dark ? Color.fromRGBO(22, 26, 36, 1.0) : Color.fromRGBO(250, 251, 253, 1.0)
+        borderCol = this.dark ? Color.fromRGBO(46, 54, 68, 1.0) : Color.fromRGBO(224, 230, 238, 1.0)
+        muted = this.dark ? Color.fromRGBO(142, 152, 170, 1.0) : Color.fromRGBO(108, 118, 134, 1.0)
+
+        return Box(
+            color: previewBg,
+            child: Col([
+                Box(
+                    padding: Insets.symmetric(horizontal: 14, vertical: 6),
+                    decoration: Look(
+                        color: headerBg,
+                        border: Border(bottom: Stroke(color: borderCol, width: 1))
+                    ),
+                    child: Row([
+                        Icon(Icons.visibility, size: 14, color: muted),
+                        Space(width: 6),
+                        Text("LIVE PREVIEW", size: 11, bold: True, color: muted)
+                    ], cross: "center")
+                ),
+                Grow(Scroll(
+                    padding: Insets.all(20),
+                    child: md.renderMarkdownPreview(this.content, this.dark)
+                ))
+            ], cross: "stretch")
+        )
+    }
+
+    func build(ctx) {
+        me = this
+        stats = md.computeStats(this.content)
+        bg = this.dark ? Color.fromRGBO(16, 20, 28, 1.0) : Color.fromRGBO(255, 255, 255, 1.0)
+        barBg = this.dark ? Color.fromRGBO(18, 22, 31, 1.0) : Color.fromRGBO(15, 118, 110, 1.0)
+        dividerCol = this.dark ? Color.fromRGBO(46, 54, 68, 1.0) : Color.fromRGBO(224, 230, 238, 1.0)
+
+        panes = []
+        if (this.showSidebar) {
+            panes.push(ui.buildFileSidebar(
+                STORE.files,
+                this.currentPath,
+                func(p) { me.selectFile(p) },
+                func() { me.createNewDoc() },
+                func() { me.openFileDialog() },
+                func(p) { me.deleteFile(p) },
+                this.dark
+            ))
+        }
+        if (this.viewMode == "edit" or this.viewMode == "split") {
+            panes.push(Grow(this.buildEditorPane()))
+        }
+        if (this.viewMode == "split") {
+            panes.push(Box(width: 1, color: dividerCol))
+        }
+        if (this.viewMode == "preview" or this.viewMode == "split") {
+            panes.push(Grow(this.buildPreviewPane()))
+        }
+
+        titleLabel = "DragonMark — " + storage.fileNameOf(this.currentPath) + (this.dirty ? " *" : "")
+
+        return Screen(
+            backgroundColor: bg,
+            topBar: TopBar(
+                backgroundColor: barBg,
+                foregroundColor: Colors.white,
+                leading: IconButton(
+                    func() { me.toggleSidebar() },
+                    icon: Icon(Icons.menu, color: Colors.white)
+                ),
+                title: Text(titleLabel, size: 16, bold: True, color: Colors.white),
+                actions: [
+                    IconButton(
+                        func() { me.createNewDoc() },
+                        icon: Icon(Icons.add, color: Colors.white),
+                        tooltip: "New file"
+                    ),
+                    IconButton(
+                        func() { me.openFileDialog() },
+                        icon: Icon(Icons.folder_open, color: Colors.white),
+                        tooltip: "Open file"
+                    ),
+                    IconButton(
+                        func() { me.saveCurrent() },
+                        icon: Icon(Icons.save, color: Colors.white),
+                        tooltip: "Save"
+                    ),
+                    IconButton(
+                        func() { me.openSaveAsDialog() },
+                        icon: Icon(Icons.drive_file_rename_outline, color: Colors.white),
+                        tooltip: "Save As"
+                    ),
+                    IconButton(
+                        func() { me.copyMarkdown() },
+                        icon: Icon(Icons.content_copy, color: Colors.white),
+                        tooltip: "Copy Markdown"
+                    ),
+                    IconButton(
+                        func() { me.toggleTheme() },
+                        icon: Icon(this.dark ? Icons.light_mode : Icons.dark_mode, color: Colors.white),
+                        tooltip: "Toggle theme"
+                    )
+                ]
+            ),
+            body: Col([
+                ui.buildFormatToolbar(
+                    func(s) { me.insertSnippet(s) },
+                    this.viewMode,
+                    func(m) { me.setViewMode(m) },
+                    this.dark
+                ),
+                Grow(Row(panes, cross: "stretch")),
+                ui.buildStatusBar(this.currentPath, this.dirty, stats, this.dark)
+            ], cross: "stretch")
+        )
+    }
+}
+
+func main() {
+    runApp(App(
+        title: "DragonMark",
+        theme: ThemeSpec(primarySwatch: Colors.teal),
+        home: DragonMarkApp()
+    ))
+}

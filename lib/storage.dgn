@@ -1,0 +1,110 @@
+import "file"
+import "json"
+import "dragon/ui" as *
+
+// =============================================================================
+// Workspace & File Storage for DragonMark
+// Reads and writes real .md files on disk, and persists file list + preferences
+// =============================================================================
+
+NOTES_DIR = file.exists("notes") ? "notes" : (RT.docs_dir + "/notes")
+WELCOME_PATH = NOTES_DIR + "/welcome.md"
+
+func fileNameOf(path) {
+    if (path == null or path == "") { return "untitled.md" }
+    parts = path.split("/")
+    return parts[len(parts) - 1]
+}
+
+func normalizePath(raw) {
+    p = raw.trim()
+    if (p == "") { return "" }
+    if (not p.contains("/")) {
+        if (not p.ends_with(".md") and not p.ends_with(".txt")) {
+            p = p + ".md"
+        }
+        return NOTES_DIR + "/" + p
+    }
+    return p
+}
+
+class DocStore {
+    func init() {
+        file.mkdir(NOTES_DIR)
+        this.files = []
+        this.dark = False
+        this.lastPath = WELCOME_PATH
+        this.loadMeta()
+    }
+
+    func loadMeta() {
+        savedFiles = Prefs.get("dragonmark_files", null)
+        if (savedFiles != null and len(savedFiles) > 0) {
+            this.files = savedFiles
+        } else {
+            this.files = [WELCOME_PATH]
+        }
+        savedDark = Prefs.get("dragonmark_dark", False)
+        if (savedDark != null) { this.dark = savedDark }
+        savedLast = Prefs.get("dragonmark_last", WELCOME_PATH)
+        if (savedLast != null and savedLast != "") { this.lastPath = savedLast }
+        this.ensureTracked(WELCOME_PATH)
+    }
+
+    func saveMeta() {
+        Prefs.set("dragonmark_files", this.files)
+        Prefs.set("dragonmark_dark", this.dark)
+        Prefs.set("dragonmark_last", this.lastPath)
+    }
+
+    func ensureTracked(path) {
+        if (path == null or path == "") { return }
+        for f in this.files {
+            if (f == path) { return }
+        }
+        this.files.push(path)
+        this.saveMeta()
+    }
+
+    func readFile(path) {
+        if (path == null or path == "") { return null }
+        content = file.read_all(path)
+        if (content != null) {
+            this.lastPath = path
+            this.ensureTracked(path)
+            this.saveMeta()
+        }
+        return content
+    }
+
+    func writeFile(path, content) {
+        if (path == null or path == "") { return False }
+        ok = file.write(path, content)
+        if (ok) {
+            this.lastPath = path
+            this.ensureTracked(path)
+            this.saveMeta()
+        }
+        return ok
+    }
+
+    func deleteFile(path) {
+        if (path == null or path == "") { return False }
+        file.delete(path)
+        next = []
+        for f in this.files {
+            if (f != path) { next.push(f) }
+        }
+        this.files = next
+        if (this.lastPath == path) {
+            this.lastPath = len(this.files) > 0 ? this.files[0] : ""
+        }
+        this.saveMeta()
+        return True
+    }
+
+    func setDark(v) {
+        this.dark = v
+        this.saveMeta()
+    }
+}

@@ -1,0 +1,180 @@
+import "dragon/ui" as *
+import "storage" as storage
+
+// =============================================================================
+// Reusable UI components for DragonMark
+// =============================================================================
+
+func _toolBtn(label, onTap, dark, active = False) {
+    bg = active
+        ? (dark ? Color.fromRGBO(20, 78, 74, 1.0) : Color.fromRGBO(204, 242, 238, 1.0))
+        : (dark ? Color.fromRGBO(36, 42, 54, 1.0) : Color.fromRGBO(240, 243, 248, 1.0))
+    fg = active
+        ? (dark ? Color.fromRGBO(94, 234, 212, 1.0) : Color.fromRGBO(15, 118, 110, 1.0))
+        : (dark ? Color.fromRGBO(210, 218, 230, 1.0) : Color.fromRGBO(48, 56, 70, 1.0))
+    return Tap(
+        onTap: onTap,
+        child: Box(
+            padding: Insets.symmetric(horizontal: 10, vertical: 6),
+            decoration: Look(
+                color: bg,
+                borderRadius: Corners.all(Radius(6))
+            ),
+            child: Text(label, size: 12, bold: True, color: fg)
+        )
+    )
+}
+
+func buildFormatToolbar(onInsert, viewMode, onViewMode, dark) {
+    barBg = dark ? Color.fromRGBO(24, 28, 38, 1.0) : Color.fromRGBO(248, 250, 252, 1.0)
+    borderCol = dark ? Color.fromRGBO(46, 54, 68, 1.0) : Color.fromRGBO(224, 230, 238, 1.0)
+
+    leftTools = [
+        _toolBtn("H1", func() { onInsert("\n# Heading 1\n") }, dark),
+        _toolBtn("H2", func() { onInsert("\n## Heading 2\n") }, dark),
+        _toolBtn("B", func() { onInsert("**bold text**") }, dark),
+        _toolBtn("I", func() { onInsert("*italic text*") }, dark),
+        _toolBtn("Code", func() { onInsert("`code`") }, dark),
+        _toolBtn("Block", func() { onInsert("\n```dragon\n// code here\n```\n") }, dark),
+        _toolBtn("Quote", func() { onInsert("\n> Quoted text\n") }, dark),
+        _toolBtn("List", func() { onInsert("\n- List item\n") }, dark),
+        _toolBtn("Task", func() { onInsert("\n- [ ] Task item\n") }, dark),
+        _toolBtn("Link", func() { onInsert("[Link text](https://dragon-lang.org)") }, dark),
+        _toolBtn("---", func() { onInsert("\n---\n") }, dark)
+    ]
+
+    rightModes = [
+        _toolBtn("Edit", func() { onViewMode("edit") }, dark, viewMode == "edit"),
+        _toolBtn("Split", func() { onViewMode("split") }, dark, viewMode == "split"),
+        _toolBtn("Preview", func() { onViewMode("preview") }, dark, viewMode == "preview")
+    ]
+
+    return Box(
+        padding: Insets.symmetric(horizontal: 12, vertical: 8),
+        decoration: Look(
+            color: barBg,
+            border: Border(bottom: Stroke(color: borderCol, width: 1))
+        ),
+        child: Row([
+            Grow(Scroll(
+                scrollDirection: "horizontal",
+                child: Row(leftTools, gap: 6, mainSize: "min")
+            )),
+            Space(width: 12),
+            Row(rightModes, gap: 4, mainSize: "min")
+        ], cross: "center")
+    )
+}
+
+func _fileRowClick(onSelect, path) {
+    return func() { onSelect(path) }
+}
+
+func _fileDeleteClick(onDelete, path) {
+    return func() { onDelete(path) }
+}
+
+func buildFileSidebar(files, currentPath, onSelect, onNew, onOpenDialog, onDelete, dark) {
+    sideBg = dark ? Color.fromRGBO(20, 24, 33, 1.0) : Color.fromRGBO(244, 246, 250, 1.0)
+    borderCol = dark ? Color.fromRGBO(46, 54, 68, 1.0) : Color.fromRGBO(224, 230, 238, 1.0)
+    fg = dark ? Color.fromRGBO(228, 234, 244, 1.0) : Color.fromRGBO(30, 36, 48, 1.0)
+    muted = dark ? Color.fromRGBO(142, 152, 170, 1.0) : Color.fromRGBO(108, 118, 134, 1.0)
+    activeBg = dark ? Color.fromRGBO(26, 56, 58, 1.0) : Color.fromRGBO(220, 245, 242, 1.0)
+    accent = dark ? Color.fromRGBO(94, 234, 212, 1.0) : Color.fromRGBO(13, 148, 136, 1.0)
+
+    items = []
+    for p in files {
+        isCur = (p == currentPath)
+        name = storage.fileNameOf(p)
+        items.push(Box(
+            margin: Insets.only(bottom: 4),
+            decoration: Look(
+                color: isCur ? activeBg : Colors.transparent,
+                borderRadius: Corners.all(Radius(8))
+            ),
+            child: Row([
+                Grow(Tap(
+                    onTap: _fileRowClick(onSelect, p),
+                    child: Box(
+                        padding: Insets.symmetric(horizontal: 10, vertical: 8),
+                        child: Row([
+                            Icon(Icons.description, size: 16, color: isCur ? accent : muted),
+                            Space(width: 8),
+                            Grow(Text(
+                                name,
+                                size: 13,
+                                bold: isCur,
+                                color: isCur ? accent : fg,
+                                maxLines: 1,
+                                overflow: "ellipsis"
+                            ))
+                        ], cross: "center")
+                    )
+                )),
+                IconButton(
+                    _fileDeleteClick(onDelete, p),
+                    icon: Icon(Icons.delete_outline, size: 16, color: muted)
+                )
+            ], cross: "center")
+        ))
+    }
+
+    return Box(
+        width: 220,
+        decoration: Look(
+            color: sideBg,
+            border: Border(right: Stroke(color: borderCol, width: 1))
+        ),
+        child: Col([
+            Box(
+                padding: Insets.symmetric(horizontal: 12, vertical: 10),
+                decoration: Look(
+                    border: Border(bottom: Stroke(color: borderCol, width: 1))
+                ),
+                child: Row([
+                    Grow(Text("FILES", size: 11, bold: True, color: muted)),
+                    _toolBtn("+ New", onNew, dark),
+                    Space(width: 4),
+                    _toolBtn("Open", onOpenDialog, dark)
+                ], cross: "center")
+            ),
+            Grow(Scroll(
+                padding: Insets.all(8),
+                child: Col(items, cross: "stretch", mainSize: "min")
+            ))
+        ], cross: "stretch")
+    )
+}
+
+func buildStatusBar(currentPath, dirty, stats, dark) {
+    barBg = dark ? Color.fromRGBO(20, 24, 33, 1.0) : Color.fromRGBO(244, 246, 250, 1.0)
+    borderCol = dark ? Color.fromRGBO(46, 54, 68, 1.0) : Color.fromRGBO(224, 230, 238, 1.0)
+    muted = dark ? Color.fromRGBO(152, 162, 179, 1.0) : Color.fromRGBO(96, 106, 124, 1.0)
+    accent = dark ? Color.fromRGBO(94, 234, 212, 1.0) : Color.fromRGBO(13, 148, 136, 1.0)
+    warn = dark ? Color.fromRGBO(251, 191, 36, 1.0) : Color.fromRGBO(217, 119, 6, 1.0)
+
+    name = storage.fileNameOf(currentPath)
+    statusText = dirty ? "Unsaved changes" : "Saved"
+    readLabel = stats.readMin <= 1 ? "< 1 min read" : str(stats.readMin) + " min read"
+
+    return Box(
+        padding: Insets.symmetric(horizontal: 14, vertical: 7),
+        decoration: Look(
+            color: barBg,
+            border: Border(top: Stroke(color: borderCol, width: 1))
+        ),
+        child: Row([
+            Text(name, size: 12, bold: True, color: accent),
+            Space(width: 10),
+            Text("• " + statusText, size: 12, color: dirty ? warn : muted),
+            Spring(),
+            Text(str(stats.words) + " words", size: 12, color: muted),
+            Space(width: 14),
+            Text(str(stats.chars) + " chars", size: 12, color: muted),
+            Space(width: 14),
+            Text(str(stats.lines) + " lines", size: 12, color: muted),
+            Space(width: 14),
+            Text(readLabel, size: 12, color: muted)
+        ], cross: "center")
+    )
+}
