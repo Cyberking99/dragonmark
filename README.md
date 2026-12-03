@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/icon.png" alt="DragonMark Logo" width="128" />
+</p>
+
 # DragonMark
 
 A GUI desktop Markdown & Text Editor built in the **Dragon Programming Language** using `dragon/ui`.

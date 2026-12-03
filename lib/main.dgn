@@ -346,7 +346,11 @@ class DragonMarkState extends Live {
                     func() { me.toggleSidebar() },
                     icon: Icon(Icons.menu, color: Colors.white)
                 ),
-                title: Text(titleLabel, size: 16, bold: True, color: Colors.white),
+                title: Row([
+                    Picture.asset("icon.png", width: 28, height: 28),
+                    Space(width: 10),
+                    Text(titleLabel, size: 16, bold: True, color: Colors.white)
+                ], cross: "center", mainSize: "min"),
                 actions: [
                     IconButton(
                         func() { me.createNewDoc() },

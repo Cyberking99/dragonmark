@@ -309,6 +309,12 @@ DragonRendererGtk* dragon_renderer_new(
     gtk_window_set_default_size(r->window, width > 0 ? width : 960, height > 0 ? height : 680);
     gtk_widget_set_size_request(GTK_WIDGET(r->window), width < 320 ? width : 320, height < 480 ? height : 480);
 
+    char* icon_path = g_build_filename(r->resources_dir, "assets", "icon.png", NULL);
+    if (g_file_test(icon_path, G_FILE_TEST_IS_REGULAR)) {
+        gtk_window_set_icon_from_file(r->window, icon_path, NULL);
+    }
+    g_free(icon_path);
+
     r->host = dragon_host_new(r->window, app_name, on_host_frame, on_host_toast, r);
 
     WebKitWebContext* wctx = webkit_web_context_get_default();
