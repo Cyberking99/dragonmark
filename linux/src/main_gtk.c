@@ -32,6 +32,31 @@ static char* find_resources_dir(void) {
 int main(int argc, char** argv) {
     gtk_init(&argc, &argv);
 
+    if (argc > 1 && argv[1] && argv[1][0] != '\0') {
+        char* raw = argv[1];
+        char* file_path = NULL;
+        if (g_str_has_prefix(raw, "file://")) {
+            file_path = g_filename_from_uri(raw, NULL, NULL);
+        } else {
+            file_path = g_canonicalize_filename(raw, NULL);
+        }
+        if (file_path && *file_path) {
+            const char* data_dir = g_get_user_data_dir();
+            char* docs_dir = g_build_filename(
+                data_dir,
+                (DRAGON_APP_NAME && *DRAGON_APP_NAME) ? DRAGON_APP_NAME : "dragon_app",
+                "dragon_docs",
+                NULL
+            );
+            g_mkdir_with_parents(docs_dir, 0700);
+            char* req_file = g_build_filename(docs_dir, "open_file.txt", NULL);
+            g_file_set_contents(req_file, file_path, -1, NULL);
+            g_free(req_file);
+            g_free(docs_dir);
+        }
+        g_free(file_path);
+    }
+
     char* resources = find_resources_dir();
     DragonRendererGtk* renderer = dragon_renderer_new(
         DRAGON_APP_NAME,

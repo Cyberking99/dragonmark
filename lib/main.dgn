@@ -1,3 +1,5 @@
+import "file"
+import "file"
 import "dragon/ui" as *
 import "markdown" as md
 import "storage" as storage
@@ -20,6 +22,12 @@ class DragonMarkState extends Live {
         this.showSidebar = True
         this.viewMode = "split"
         this.currentPath = STORE.lastPath
+        openReqPath = RT.docs_dir + "/open_file.txt"
+        openReq = file.read_all(openReqPath)
+        if (openReq != null and openReq.trim() != "") {
+            this.currentPath = openReq.trim()
+            file.delete(openReqPath)
+        }
         this.dirty = False
         this.ctl = TextController()
 
